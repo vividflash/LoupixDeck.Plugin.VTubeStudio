@@ -35,11 +35,21 @@ internal sealed class VtsService : IDisposable
     private bool _started;
     private bool _disposed;
     private bool _offlineLogged;
+    private long? _portInUse;
+    private readonly VtsDiscovery? _discovery;
 
-    internal VtsService(IPluginHost host, TimeSpan? retryInterval = null)
+    /// <summary>The service starts and disposes <paramref name="discovery"/> with itself; null means no discovery.</summary>
+    internal VtsService(IPluginHost host, TimeSpan? retryInterval = null, VtsDiscovery? discovery = null)
     {
         _host = host;
         _retryInterval = retryInterval ?? TimeSpan.FromSeconds(3);
+        _discovery = discovery;
+    }
+
+    /// <summary>Port of the current connection (differs from the setting when discovery found another), null when offline.</summary>
+    internal long? PortInUse
+    {
+        get { lock (_lock) return _portInUse; }
     }
 
     internal VtsStatus Status
@@ -70,6 +80,7 @@ internal sealed class VtsService : IDisposable
             if (_started || _disposed) return;
             _started = true;
         }
+        _discovery?.Start();
         var ct = _cts.Token;
         _loop = Task.Run(() => LoopAsync(ct));
     }
@@ -135,7 +146,8 @@ internal sealed class VtsService : IDisposable
         if (changed) RaiseStatusChanged();
     }
 
-    internal Task<JsonElement> RequestAsync(string messageType, object? data, CancellationToken ct)
+    internal Task<JsonElement> RequestAsync(string messageType, object? data, CancellationToken ct,
+        TimeSpan? timeout = null)
     {
         VtsClient? client;
         VtsStatus status;
@@ -148,7 +160,7 @@ internal sealed class VtsService : IDisposable
             throw new InvalidOperationException("VTube Studio is offline");
         if (status != VtsStatus.Connected)
             throw new InvalidOperationException("Not authorised in VTube Studio");
-        return client.RequestAsync(messageType, data, ct);
+        return client.RequestAsync(messageType, data, ct, timeout);
     }
 
     /// <summary>Drops the current connection so changed host/port settings apply.</summary>
@@ -180,6 +192,7 @@ internal sealed class VtsService : IDisposable
         VtsClient? client;
         lock (_lock) client = _client;
         if (client is not null) DisposeClientAsync(client).Wait(TimeSpan.FromSeconds(2));
+        _discovery?.Dispose();
         _cts.Dispose();
     }
 
@@ -230,9 +243,7 @@ internal sealed class VtsService : IDisposable
         {
             try
             {
-                using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                connectCts.CancelAfter(ConnectTimeout);
-                await client.ConnectAsync(BuildUri(), connectCts.Token).ConfigureAwait(false);
+                await ConnectAsync(client, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -259,6 +270,7 @@ internal sealed class VtsService : IDisposable
         }
         finally
         {
+            lock (_lock) _portInUse = null;
             client.Disconnected -= OnDisconnected;
             client.EventReceived -= OnEvent;
             await DisposeClientAsync(client).ConfigureAwait(false);
@@ -275,8 +287,36 @@ internal sealed class VtsService : IDisposable
         return Convert.ToBase64String(ms.ToArray());
     }
 
-    private Uri BuildUri() =>
-        new($"ws://{ReadHost(_host.Settings)}:{ReadPort(_host.Settings)}");
+    /// <summary>Connects to the configured port; if that fails on this machine, to the port VTube Studio announced.</summary>
+    private async Task ConnectAsync(VtsClient client, CancellationToken ct)
+    {
+        var host = ReadHost(_host.Settings);
+        var port = ReadPort(_host.Settings);
+        var found = 0;
+        try
+        {
+            await ConnectOnceAsync(client, host, port, ct).ConfigureAwait(false);
+            lock (_lock) _portInUse = port;
+            return;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested && _discovery is not null && IsLocalHost(host)
+                                && _discovery.TryGetPort(out found) && found != port)
+        {
+        }
+
+        await ConnectOnceAsync(client, host, found, ct).ConfigureAwait(false);
+        lock (_lock) _portInUse = found;
+    }
+
+    private static async Task ConnectOnceAsync(VtsClient client, string host, long port, CancellationToken ct)
+    {
+        using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        connectCts.CancelAfter(ConnectTimeout);
+        await client.ConnectAsync(new Uri($"ws://{host}:{port}"), connectCts.Token).ConfigureAwait(false);
+    }
+
+    private static bool IsLocalHost(string host) =>
+        host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host is "127.0.0.1" or "::1";
 
     internal static string ReadHost(IPluginSettings settings)
     {
@@ -350,6 +390,8 @@ internal sealed class VtsService : IDisposable
                 new { eventName = "ItemEvent", subscribe = true, config = new { } }, ct).ConfigureAwait(false);
             await client.RequestAsync("EventSubscriptionRequest",
                 new { eventName = "ModelConfigChangedEvent", subscribe = true, config = new { } }, ct).ConfigureAwait(false);
+            await client.RequestAsync("EventSubscriptionRequest",
+                new { eventName = "PostProcessingEvent", subscribe = true, config = new { } }, ct).ConfigureAwait(false);
 
             var model = await client.RequestAsync("CurrentModelRequest", null, ct).ConfigureAwait(false);
             ApplyModel(client, model);

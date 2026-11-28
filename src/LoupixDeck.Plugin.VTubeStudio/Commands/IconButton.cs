@@ -84,6 +84,20 @@ internal static class IconButton
         Draw(canvas, name, iconChoice, (byte)255, PluginColor.White, bold: active);
     }
 
+    /// <summary>A filled rounded square in the colour with the caption below it, on black.</summary>
+    internal static void DrawColour(IRenderCanvas canvas, string caption, PluginColor colour)
+    {
+        canvas.Clear(InactiveColor);
+        var size = canvas.Width * 5 / 8;
+        var x = (canvas.Width - size) / 2;
+        var y = Math.Max(0, (canvas.Height - size - CaptionHeight) / 2);
+        canvas.FillRoundedRectangle(x, y, size, size, 8, colour);
+        // A thin outline keeps black (and other dark colours) visible on the black button.
+        canvas.DrawRoundedRectangle(x, y, size, size, 8, 1, DimText);
+        canvas.DrawText(caption, 2, y + size, canvas.Width - 4, CaptionHeight,
+            PluginColor.White, 11f, TextHAlign.Center, TextVAlign.Middle);
+    }
+
     /// <summary>
     /// Icon (chosen or matched by keyword) with the caption below it; the name as plain text when there is
     /// no icon. The caller has cleared the canvas.

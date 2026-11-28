@@ -11,6 +11,10 @@ public sealed class VTubeStudioPlugin : LoupixPlugin, IPluginSettingsPage
     private ExpressionCache? _cache;
     private ItemCache? _itemCache;
     private HotkeyCache? _hotkeyCache;
+    private NdiState? _ndiState;
+    private ModelCache? _modelCache;
+    private EffectsCache? _effectsCache;
+    private ModelPositionCache? _modelPositionCache;
     private IReadOnlyList<IPluginCommand> _commands = [];
     private CancellationTokenSource? _shutdownCts;
     private string _appliedHost = "localhost";
@@ -20,7 +24,7 @@ public sealed class VTubeStudioPlugin : LoupixPlugin, IPluginSettingsPage
     {
         Id = "vtubestudio",
         Name = "VTube Studio",
-        Version = new Version(1, 1, 0),
+        Version = new Version(1, 2, 0),
         SdkVersion = new Version(1, 28, 0),
         Author = "vividflash",
         Description = "Controls VTube Studio through its plugin API.",
@@ -30,7 +34,7 @@ public sealed class VTubeStudioPlugin : LoupixPlugin, IPluginSettingsPage
     {
         _host = host;
         Localization.SetHost(host);
-        var service = new VtsService(host);
+        var service = new VtsService(host, discovery: new VtsDiscovery(DiscoveryPort, logger: host.Logger));
         _service = service;
         var cache = new ExpressionCache(service, host);
         _cache = cache;
@@ -38,6 +42,14 @@ public sealed class VTubeStudioPlugin : LoupixPlugin, IPluginSettingsPage
         _itemCache = itemCache;
         var hotkeyCache = new HotkeyCache(service, itemCache, host);
         _hotkeyCache = hotkeyCache;
+        var ndiState = new NdiState(service, host);
+        _ndiState = ndiState;
+        var modelCache = new ModelCache(service, host);
+        _modelCache = modelCache;
+        var effectsCache = new EffectsCache(service, host);
+        _effectsCache = effectsCache;
+        var modelPositionCache = new ModelPositionCache(service, host);
+        _modelPositionCache = modelPositionCache;
         _commands =
         [
             new ConnectionStatusCommand(service, host),
@@ -45,12 +57,30 @@ public sealed class VTubeStudioPlugin : LoupixPlugin, IPluginSettingsPage
             new DeactivateExpressionCommand(service, cache, host),
             new ToggleExpressionCommand(service, cache, host),
             new TriggerHotkeyCommand(service, hotkeyCache, cache, host),
-            new TriggerItemHotkeyCommand(service, itemCache, hotkeyCache, host)
+            new TriggerItemHotkeyCommand(service, itemCache, hotkeyCache, host),
+            new ToggleNdiCommand(service, ndiState, host),
+            new LoadModelCommand(service, modelCache, host),
+            new ToggleEffectsCommand(service, effectsCache, host),
+            new EffectPresetCommand(service, effectsCache, host),
+            new ModelDialCommand(ModelDialSpec.Size, service, modelPositionCache, host),
+            new ModelDialCommand(ModelDialSpec.Rotation, service, modelPositionCache, host),
+            new ModelDialCommand(ModelDialSpec.PositionX, service, modelPositionCache, host),
+            new ModelDialCommand(ModelDialSpec.PositionY, service, modelPositionCache, host),
+            new ResetModelPositionCommand(service, modelPositionCache, host),
+            new LoadItemCommand(service, itemCache, host),
+            new UnloadItemCommand(service, itemCache, host),
+            new ToggleItemCommand(service, itemCache, host),
+            new TintCommand(service, host),
+            new ResetTintCommand(service, host)
         ];
         service.StatusChanged += RequestRefresh;
         cache.Changed += RequestRefresh;
         itemCache.Changed += RequestRefresh;
         hotkeyCache.Changed += RequestHotkeyRefresh;
+        ndiState.Changed += RequestRefresh;
+        modelCache.Changed += RequestRefresh;
+        effectsCache.Changed += RequestRefresh;
+        modelPositionCache.Changed += RequestModelDialRefresh;
         _shutdownCts = new CancellationTokenSource();
         _appliedHost = VtsService.ReadHost(host.Settings);
         _appliedPort = VtsService.ReadPort(host.Settings);
@@ -58,6 +88,9 @@ public sealed class VTubeStudioPlugin : LoupixPlugin, IPluginSettingsPage
     }
 
     internal VtsService? Service => _service;
+
+    /// <summary>UDP port the discovery listens on. Tests set a free one so they never touch VTube Studio's port.</summary>
+    internal static int DiscoveryPort { get; set; } = VtsDiscovery.DefaultPort;
 
     public override void Shutdown()
     {
@@ -86,10 +119,34 @@ public sealed class VTubeStudioPlugin : LoupixPlugin, IPluginSettingsPage
             hotkeyCache.Dispose();
         }
 
+        if (_effectsCache is { } effectsCache)
+        {
+            effectsCache.Changed -= RequestRefresh;
+            effectsCache.Dispose();
+        }
+
+        if (_modelPositionCache is { } modelPositionCache)
+        {
+            modelPositionCache.Changed -= RequestModelDialRefresh;
+            modelPositionCache.Dispose();
+        }
+
         if (_itemCache is { } itemCache)
         {
             itemCache.Changed -= RequestRefresh;
             itemCache.Dispose();
+        }
+
+        if (_ndiState is { } ndiState)
+        {
+            ndiState.Changed -= RequestRefresh;
+            ndiState.Dispose();
+        }
+
+        if (_modelCache is { } modelCache)
+        {
+            modelCache.Changed -= RequestRefresh;
+            modelCache.Dispose();
         }
 
         if (_service is { } service)
@@ -101,6 +158,10 @@ public sealed class VTubeStudioPlugin : LoupixPlugin, IPluginSettingsPage
         _cache = null;
         _itemCache = null;
         _hotkeyCache = null;
+        _ndiState = null;
+        _modelCache = null;
+        _effectsCache = null;
+        _modelPositionCache = null;
         _service = null;
         _commands = [];
         Localization.SetHost(null);
@@ -117,6 +178,15 @@ public sealed class VTubeStudioPlugin : LoupixPlugin, IPluginSettingsPage
         foreach (var command in _commands)
         {
             if (command is HotkeyCommandBase) _host?.RequestButtonRefresh(command.Descriptor.CommandName);
+        }
+    }
+
+    /// <summary>Only the model dials show the position; the other keys stay as they are while the model moves.</summary>
+    private void RequestModelDialRefresh()
+    {
+        foreach (var command in _commands)
+        {
+            if (command is ModelDialCommand) _host?.RequestButtonRefresh(command.Descriptor.CommandName);
         }
     }
 
@@ -197,6 +267,14 @@ public sealed class VTubeStudioPlugin : LoupixPlugin, IPluginSettingsPage
     }
 
     private string StatusText()
+    {
+        var text = BaseStatusText();
+        if (_service?.PortInUse is { } inUse && _host is { } host && inUse != VtsService.ReadPort(host.Settings))
+            text += " " + string.Format(Localization.Tr("Port in use: {0}."), inUse);
+        return text;
+    }
+
+    private string BaseStatusText()
     {
         if (_service is not { } service) return Localization.Tr("VTube Studio is offline or its plugin API is disabled.");
         switch (service.Status)

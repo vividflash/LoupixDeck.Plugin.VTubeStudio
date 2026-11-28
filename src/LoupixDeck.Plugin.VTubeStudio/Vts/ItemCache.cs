@@ -46,16 +46,19 @@ internal sealed class ItemCache : IDisposable
     /// Finds an item, case-insensitive: by exact file name, then by file name containing the key,
     /// then by all words of the key being contained in the file name. First in scene order wins.
     /// </summary>
-    internal ItemInfo? Find(string key)
+    internal ItemInfo? Find(string key) => Match(Items, i => i.FileName, key);
+
+    /// <summary>The three-step match of <see cref="Find"/> over any list, by the file name of each entry.</summary>
+    internal static T? Match<T>(IEnumerable<T> entries, Func<T, string> fileName, string key) where T : class
     {
         key = key.Trim();
         if (key.Length == 0) return null;
-        var items = Items;
+        var list = entries as IReadOnlyList<T> ?? entries.ToList();
         const StringComparison cmp = StringComparison.OrdinalIgnoreCase;
         var words = key.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        return items.FirstOrDefault(i => string.Equals(i.FileName, key, cmp))
-               ?? items.FirstOrDefault(i => i.FileName.Contains(key, cmp))
-               ?? items.FirstOrDefault(i => words.All(w => i.FileName.Contains(w, cmp)));
+        return list.FirstOrDefault(i => string.Equals(fileName(i), key, cmp))
+               ?? list.FirstOrDefault(i => fileName(i).Contains(key, cmp))
+               ?? list.FirstOrDefault(i => words.All(w => fileName(i).Contains(w, cmp)));
     }
 
     /// <summary>Starts a refetch in the background. Requests during a running fetch collapse into one more fetch.</summary>

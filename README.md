@@ -15,7 +15,7 @@ Plugin for [LoupixDeck](https://github.com/RadiatorTwo/LoupixDeck) that controls
 
 The token is stored in the plugin's settings, so the popup appears only once. **Forget token** removes it.
 
-**Host** (default `localhost`) and **Port** (default `8001`) only need changing if VTube Studio runs elsewhere or on another port. The plugin reconnects on its own when VTube Studio starts later.
+**Host** (default `localhost`) and **Port** (default `8001`) only need changing if VTube Studio runs elsewhere or on another port. The plugin reconnects on its own when VTube Studio starts later. If the configured port does not answer and VTube Studio runs on the same computer, the plugin uses the port VTube Studio announces on UDP 47779; the setting is not changed.
 
 ## Commands
 
@@ -27,10 +27,29 @@ The token is stored in the plugin's settings, so the popup appears only once. **
 | `VTubeStudio.DeactivateExpression(<expression>)` | Switches an expression off. |
 | `VTubeStudio.TriggerHotkey(<hotkey>[,<icon>])` | Triggers a hotkey of the model. |
 | `VTubeStudio.TriggerItemHotkey(<item>,<hotkey>[,<icon>])` | Triggers a hotkey of a Live2D item in the scene. |
+| `VTubeStudio.ToggleNdi[(<icon>)]` | Switches the NDI output on or off. |
+| `VTubeStudio.LoadModel(<model>[,<icon>])` | Loads a model. The button is green while it is the loaded one. |
+| `VTubeStudio.ToggleEffects([<icon>])` | Switches the visual effects (post-processing) on or off. Green while they are on. |
+| `VTubeStudio.EffectPreset(<preset>[,<icon>])` | Loads an effect preset and switches the effects on. Green while that preset is active. |
+| `VTubeStudio.ModelSize([<step>])` | Dial: changes the model size (default step 2). |
+| `VTubeStudio.ModelRotation([<step>])` | Dial: rotates the model (default step 5 degrees). Press: upright. |
+| `VTubeStudio.ModelPositionX([<step>])` | Dial: moves the model sideways (default step 0.05). Press: centre. |
+| `VTubeStudio.ModelPositionY([<step>])` | Dial: moves the model up and down (default step 0.05). Press: centre. |
+| `VTubeStudio.ResetModelPosition` | Puts the model in the centre, upright. The size stays. |
+| `VTubeStudio.LoadItem(<item>[,<x>,<y>,<size>][,<icon>])` | Loads one more instance of an item into the scene. |
+| `VTubeStudio.UnloadItem(<item>[,<icon>])` | Removes every instance of an item from the scene. |
+| `VTubeStudio.ToggleItem(<item>[,<x>,<y>,<size>][,<icon>])` | Loads an item, or removes it when it is in the scene. Green while it is in the scene. |
+| `VTubeStudio.Tint(<colour>[,<part>])` | Tints the model, or the parts whose name or tag contains `<part>`. The button shows the colour. |
+| `VTubeStudio.ResetTint` | Takes all tints away. |
 
 - `<expression>` is the expression's file name, with or without `.exp3.json`, or its name: `VTubeStudio.ToggleExpression(EXP_angry)`.
 - `<hotkey>` is the hotkey's name or ID, or the file it uses (`sexy` finds the hotkey that toggles `sexy.exp3.json`): `VTubeStudio.TriggerHotkey(wave)`.
+- `<model>` is the model's name or ID, or a part of the name: `VTubeStudio.LoadModel(Hiyori)`.
 - `<item>` is the item's file name or a part of it: `VTubeStudio.TriggerItemHotkey(Clothes_Original,console)`.
+- `<x>`, `<y>`, `<size>` are numbers for LoadItem and ToggleItem: position from -1000 to 1000 (0,0 is the centre), size from 0 to 1 (default 0.32). Empty or invalid gives the default: `VTubeStudio.LoadItem(balloon,0.5,0,0.2)`.
+- `<colour>` is `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, `pink`, `brown`, `grey` (or `gray`) or `black`, or a hex value (`#RRGGBB`, `RRGGBB`, `#RGB`): `VTubeStudio.Tint(blue,hair)`. A tint can only darken, so there is no white; `ResetTint` is the way back. Tints end when VTube Studio disconnects.
+
+The first press of `VTubeStudio.ToggleNdi` makes VTube Studio show a popup asking to allow the plugin to control NDI settings. Click **Allow** there; the press then goes through.
 
 Expressions of an item can only be switched through the item's hotkeys, so the item needs a hotkey for each of them in VTube Studio.
 
@@ -155,6 +174,16 @@ A button gets its icon from keywords in the expression or hotkey name. Spaces, u
 | `crown` | crown |
 | `earring` | earring |
 | `bow` | ribbon, bow* |
+| `pajama` | pajama, pyjama |
+| `punk` | punk |
+| `sports` | sportswear, sports* |
+| `techwear` | techwear |
+| `valentine` | valentine |
+| `witch` | witch* |
+| `wuxia` | wuxia, hanfu |
+| `xmas` | christmas, xmas |
+| `elf` | elf* |
+| `idol` | idol |
 | `miku` | miku |
 
 `connected`, `disconnected` and `locked` belong to the connection button and have no keywords.

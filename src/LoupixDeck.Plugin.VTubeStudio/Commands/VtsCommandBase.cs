@@ -45,7 +45,7 @@ internal abstract class VtsCommandBase : IPluginCommand
     protected abstract Task Run(CommandContext ctx);
 
     /// <summary>Flashes a short text on the touch slot of the pressed touch button or the one next to the pressed dial. Best effort.</summary>
-    protected void ShowError(CommandContext ctx, string text)
+    protected void ShowError(CommandContext ctx, string text, TimeSpan? duration = null)
     {
         try
         {
@@ -56,7 +56,7 @@ internal abstract class VtsCommandBase : IPluginCommand
                 ButtonTargets.RotaryEncoder => Host.GetTouchSlotForRotary(index),
                 _ => -1
             };
-            if (slot >= 0) Host.OverlayTouchText(slot, text, OverlayDuration);
+            if (slot >= 0) Host.OverlayTouchText(slot, text, duration ?? OverlayDuration);
         }
         catch
         {

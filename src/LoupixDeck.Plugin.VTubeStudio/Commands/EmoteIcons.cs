@@ -221,7 +221,28 @@ internal static class EmoteIcons
         ("earring", "earring"),
         ("ribbon", "bow"),
         ("bow", "bow"),
-        ("miku", "miku")
+        ("miku", "miku"),
+        ("pajama", "pajama"),
+        ("pyjama", "pajama"),
+        ("punk", "punk"),
+        ("sportswear", "sports"),
+        ("sports", "sports"),
+        ("techwear", "techwear"),
+        ("valentine", "valentine"),
+        ("witch", "witch"),
+        ("wuxia", "wuxia"),
+        ("hanfu", "wuxia"),
+        ("christmas", "xmas"),
+        ("xmas", "xmas"),
+        ("elf", "elf"),
+        ("idol", "idol")
+    ];
+
+    /// <summary>The themed outfit icons: they are the last keywords, because "elf" or "xmas" also start names of other items
+    /// (an elf crown, a xmas couch). A name with "outfit" in it asks for them before the generic outfit icons.</summary>
+    private static readonly HashSet<string> ThemedOutfits =
+    [
+        "pajama", "punk", "sports", "techwear", "valentine", "witch", "wuxia", "xmas", "elf", "idol"
     ];
 
     public static IReadOnlyList<string> Names { get; } =
@@ -239,6 +260,7 @@ internal static class EmoteIcons
         "can", "water", "wine", "juice", "cocoa", "bread", "egg", "pudding", "candycane",
         "bed", "couch", "gamerchair", "table", "tablet", "hammer", "keys", "xmaslights", "headpat", "steam",
         "swimring", "heartglasses", "catears", "moustache", "eyepatch", "headband", "helmet", "clown", "pacifier", "bandaid", "crown", "earring", "bow", "miku",
+        "pajama", "punk", "sports", "techwear", "valentine", "witch", "wuxia", "xmas", "elf", "idol",
         // status icons of the connection button: no keywords, only reachable through the icon parameter
         "connected", "disconnected", "locked"
     ];
@@ -246,7 +268,7 @@ internal static class EmoteIcons
     /// <summary>Keywords that are part of too many other words: they only match a whole word of the name.</summary>
     private static readonly HashSet<string> WholeWordOnly =
     [
-        "eat", "mad", "cry", "hat", "cap", "pen", "mic", "star", "love", "horn", "fish", "talk", "demon",
+        "eat", "mad", "cry", "hat", "elf", "witch", "sports", "cap", "pen", "mic", "star", "love", "horn", "fish", "talk", "demon",
         "rage", "anger", "sad", "sob", "nap", "tired", "nom", "snack", "say", "game", "draw", "rich", "pay", "nude", "bra", "oni", "suit",
         "water", "wine", "egg", "can",
         "bed", "table", "keys", "key", "lights", "pat", "steam",
@@ -263,6 +285,20 @@ internal static class EmoteIcons
     {
         var name = new string(expressionName.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
         HashSet<string>? words = null;
+        var themedFirst = name.Contains("outfit", StringComparison.Ordinal);
+        if (themedFirst)
+        {
+            foreach (var (keyword, icon) in Keywords)
+            {
+                if (!ThemedOutfits.Contains(icon)) continue;
+                if (WholeWordOnly.Contains(keyword))
+                {
+                    words ??= Word.Matches(expressionName).Select(m => m.Value.ToLowerInvariant()).ToHashSet();
+                    if (words.Contains(keyword)) return icon;
+                }
+                else if (name.Contains(keyword, StringComparison.Ordinal)) return icon;
+            }
+        }
         foreach (var (keyword, icon) in Keywords)
         {
             if (WholeWordOnly.Contains(keyword))
