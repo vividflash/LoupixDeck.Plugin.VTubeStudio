@@ -24,7 +24,7 @@ public sealed class VTubeStudioPlugin : LoupixPlugin, IPluginSettingsPage
     {
         Id = "vtubestudio",
         Name = "VTube Studio",
-        Version = new Version(1, 2, 0),
+        Version = new Version(1, 2, 1),
         SdkVersion = new Version(1, 28, 0),
         Author = "vividflash",
         Description = "Controls VTube Studio through its plugin API.",

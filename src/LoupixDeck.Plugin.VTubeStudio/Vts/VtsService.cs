@@ -312,11 +312,15 @@ internal sealed class VtsService : IDisposable
     {
         using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         connectCts.CancelAfter(ConnectTimeout);
-        await client.ConnectAsync(new Uri($"ws://{host}:{port}"), connectCts.Token).ConfigureAwait(false);
+        await client.ConnectAsync(Endpoint(host, port), connectCts.Token).ConfigureAwait(false);
     }
 
+    /// <summary>An IPv6 address needs brackets in a URI.</summary>
+    internal static Uri Endpoint(string host, long port) =>
+        new(host.Contains(':') && !host.StartsWith('[') ? $"ws://[{host}]:{port}" : $"ws://{host}:{port}");
+
     private static bool IsLocalHost(string host) =>
-        host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host is "127.0.0.1" or "::1";
+        host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host is "127.0.0.1" or "::1" or "[::1]";
 
     internal static string ReadHost(IPluginSettings settings)
     {

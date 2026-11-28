@@ -147,6 +147,8 @@ internal abstract class ItemCommandBase : VtsCommandBase, IDisplayImageCommand
                 locked = false,
                 unloadWhenPluginDisconnects = false
             }, CancellationToken.None).ConfigureAwait(false);
+            // So that the next press sees the item without waiting for ItemEvent.
+            await Cache.RefreshAsync().ConfigureAwait(false);
         }
         catch (VtsApiException ex) when (ex.ErrorId is FileNameMissingId or FileNameNotFoundId)
         {
@@ -182,6 +184,7 @@ internal abstract class ItemCommandBase : VtsCommandBase, IDisplayImageCommand
                 instanceIDs = Array.Empty<string>(),
                 fileNames = new[] { found.FileName }
             }, CancellationToken.None).ConfigureAwait(false);
+            await Cache.RefreshAsync().ConfigureAwait(false);
         }
         catch (VtsApiException ex) when (ex.ErrorId == CannotUnloadItemId)
         {
@@ -251,13 +254,24 @@ internal sealed class ToggleItemCommand(VtsService service, ItemCache cache, IPl
         "Loads an item into the VTube Studio scene or removes it, and shows whether it is in the scene",
         "({Item},{X},{Y},{Size},{Icon})", Text("Item"), Text("X"), Text("Y"), Text("Size"), Text("Icon"));
 
+    // One toggle at a time: a press during a load or unload waits and then acts on the new state.
+    private readonly SemaphoreSlim _turn = new(1, 1);
+
     protected override bool HasState => true;
 
     protected override async Task Run(CommandContext ctx)
     {
         if (!CheckStatus(ctx)) return;
         var (item, x, y, size, _) = ParseParameters(ctx.Parameters);
-        if (Cache.Find(item) is not null) await Unload(ctx, item).ConfigureAwait(false);
-        else await Load(ctx, item, x, y, size).ConfigureAwait(false);
+        await _turn.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (Cache.Find(item) is not null) await Unload(ctx, item).ConfigureAwait(false);
+            else await Load(ctx, item, x, y, size).ConfigureAwait(false);
+        }
+        finally
+        {
+            _turn.Release();
+        }
     }
 }
